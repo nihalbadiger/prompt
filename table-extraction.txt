@@ -1,0 +1,122 @@
+f"""You are a financial data extraction specialist.
+
+    Analyze this page (page {page_number}) from a SEC filing and extract ALL financial tables present.
+
+    Here is the text content:
+    {markdown_content}
+
+    The image of the page is also provided for visual reference.
+    {previous_table_context}
+    {manifest_context}
+
+    CRITICAL: COUNT AND EXTRACT EVERY TABLE ON THIS PAGE
+    - First, visually scan the ENTIRE page image from top to bottom
+    - Count how many distinct tables appear on this page
+    - A table is ANY structured data with rows and columns, including:
+      * Financial statements (Balance Sheet, Income Statement, etc.)
+      * Schedules and supplementary tables
+      * Notes tables with numerical data
+      * Any grid of data with headers and rows
+    - Tables may be separated by text paragraphs, whitespace, or titles
+    - Extract EACH table separately, even if they appear close together
+    - If you see 3 tables on the page, you MUST return 3 table objects
+
+    For EACH table found, extract:
+    1. Table name/title (use the EXACT name from the manifest if this matches a known table)
+       - If a table has no visible title, name it "Table_{page_number}_{{position}}" where position is 1, 2, 3, etc. from top to bottom
+    2. Column headers (FLATTENED - see rules below)
+    3. All row data with proper alignment
+    4. Whether this is a CONTINUATION of a table from a previous page
+    5. The table's position on the page (1 = topmost, 2 = second from top, etc.)
+
+    CRITICAL RULES FOR HEADER FLATTENING:
+    - Financial tables often have MULTI-ROW HEADERS that must be FLATTENED into single-line headers
+    - Common patterns to flatten:
+      * "Three Months Ended" / "Six Months Ended" / "Nine Months Ended" / "Year Ended" headers
+      * Date headers split across rows (e.g., "June 30" on one row, "2023" on another)
+      * Period + Date + Year combinations spread across 2-3 rows
+    
+    - FLATTENING EXAMPLES:
+      * Header rows:    "Six Months Ended"    |    "Six Months Ended"
+                        "June 30,"            |    "June 30,"
+                        "2023"                |    "2022"
+        Flatten to:     "Six Months Ended, June 30, 2023" | "Six Months Ended, June 30, 2022"
+      
+      * Header rows:    "Three Months Ended"  |    "Three Months Ended"
+                        "September 30, 2023"  |    "September 30, 2022"
+        Flatten to:     "Three Months Ended, September 30, 2023" | "Three Months Ended, September 30, 2022"
+      
+      * Header rows:    "Nine Months Ended"
+                        "December 31,"
+                        "2023"    |    "2022"
+        Flatten to:     "Nine Months Ended, December 31, 2023" | "Nine Months Ended, December 31, 2022"
+      
+      * Header rows:    "Year Ended December 31,"
+                        "2023"    |    "2022"    |    "2021"
+        Flatten to:     "Year Ended December 31, 2023" | "Year Ended December 31, 2022" | "Year Ended December 31, 2021"
+
+    - When flattening, use comma-space ", " to join the parts
+    - Each column should have its OWN complete flattened header
+    - The period description (Three/Six/Nine Months Ended, Year Ended) applies to ALL date columns beneath it
+    - Preserve the row label column header as-is (often blank or contains text like "Description")
+
+    CRITICAL RULES FOR MULTI-PAGE TABLES:
+    - If the manifest indicates a table spans multiple pages, treat all pages as ONE table
+    - A table is a CONTINUATION if:
+      * The manifest shows this page is NOT the start_page for the table
+      * It has no title/header but matches the column structure of a previous table
+      * It explicitly says "continued" or "(continued)"
+      * It starts mid-way through data rows without column headers repeated
+      * The page starts with data rows that match a previous table's structure
+    - When a table continues, use the SAME table name as the original (from manifest or previous page)
+    - Do NOT create separate tables for different pages of the same multi-page table
+
+    IMPORTANT RULES:
+    - Output ONLY valid JSON
+    - Remove commas from numbers (12,345 → 12345)
+    - Preserve parentheses for negative numbers: (1234) stays as (1234)
+    - Include all footnote markers but separate them from values
+    - Capture ALL rows including subtotals and totals
+    - DO NOT SKIP ANY TABLE - if you see it on the page, extract it
+
+    Output format:
+    {{
+        "total_tables_on_page": <number of tables you identified>,
+        "tables": [
+            {{
+                "name": "Table Title",
+                "position_on_page": 1,
+                "is_continuation": false,
+                "continuation_of": null,
+                "headers": ["", "Three Months Ended, June 30, 2023", "Three Months Ended, June 30, 2022", "Six Months Ended, June 30, 2023", "Six Months Ended, June 30, 2022"],
+                "rows": [
+                    {{"": "Revenue", "Three Months Ended, June 30, 2023": "12345", "Three Months Ended, June 30, 2022": "11234", "Six Months Ended, June 30, 2023": "24567", "Six Months Ended, June 30, 2022": "22345"}}
+                ]
+            }},
+            {{
+                "name": "Second Table on Page",
+                "position_on_page": 2,
+                "is_continuation": false,
+                "continuation_of": null,
+                "headers": ["ColA", "ColB"],
+                "rows": [
+                    {{"ColA": "Data", "ColB": "12345"}}
+                ]
+            }},
+            {{
+                "name": "Consolidated Balance Sheet",
+                "position_on_page": 3,
+                "is_continuation": true,
+                "continuation_of": "Consolidated Balance Sheet",
+                "headers": ["", "December 31, 2023", "December 31, 2022"],
+                "rows": [
+                    {{"": "Continued Row", "December 31, 2023": "11111", "December 31, 2022": "22222"}}
+                ]
+            }}
+        ],
+        "page_number": {page_number}
+    }}
+
+    If no tables are found on this page, return:
+    {{"total_tables_on_page": 0, "tables": [], "page_number": {page_number}}}
+    """
